@@ -319,6 +319,9 @@ src += '\n;globalThis.__page = { build, resize, quizBoot, nextQuestion, answer, 
      + 'get FIGS() { return FIGS; }, '
      + 'mapCarry, mapCentre, mapPieceAt, mapGrab, mapMove, mapDrop, mapTick, mapOn, '
      + 'mapShow, mapContext, MAP_GROUPS, MAP_EDGE, MAP_SNAP_DEG, get MAP_DRAWN() { return MAP_DRAWN; }, '
+     + 'reviewTyping, typedKey, typedAnswers, typedInput, typedEnter, typedSkip, typedGiveUp, '
+     + 'nextUntyped, typedDone, boardName, setNameStyle, relabelBoard, FIG_EXTRA, REV_TRUTH, REV_PENDING, '
+     + 'get NAME_STYLE() { return NAME_STYLE; }, '
      + 'REV_WRONG, REV_RIGHT, get back() { return back; }, set back2(v) { back = v; } };\n';
 
 const vm = require('vm');
@@ -2063,9 +2066,12 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
 // put down -- on a desktop sky and clear of a phone's half-height sheet.
 {
   const R = P.REVIEW;
-  const was = { on: R.on, kind: R.kind, group: R.group, level: R.level, single: R.single };
+  const was = { on: R.on, kind: R.kind, group: R.group, level: R.level, single: R.single,
+                typing: R.typing };
   const INSET0 = P.SKY_INSET;
   P.setMode(true);
+  // the tray is played here; typing has its own block below
+  R.typing = false;
   const sizes = [];
   const offered = P.singleChoices().flatMap(c => c.cons);
   ok(offered.length === new Set(offered).size, 'individual: a constellation is offered twice');
@@ -2153,9 +2159,203 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
     ok(!/rsingle/.test(P.reviewHTML()), 'individual: the menu shows on a shape board');
   }
 
-  Object.assign(R, { kind: was.kind, group: was.group, level: was.level, single: was.single });
+  Object.assign(R, { kind: was.kind, group: was.group, level: was.level, single: was.single,
+                    typing: was.typing });
   P.buildBoard(); P.setMode(was.on); settle();
   console.log(`  individual: ${sizes.join(', ')}`);
+}
+
+// -- delta Cephei is on Cepheus. Stellarium's modern figure leaves it off;
+// FIG_EXTRA puts it back, and it has to reach every place a figure star does:
+// the figure's lines, the constellation's own stars, and the star boards.
+{
+  const del = P.STARS().find(s => s.cat && s.cat.id === '* del Cep');
+  ok(!!del, 'delta Cep: not in the catalogue');
+  ok(del && P.conStars('Cep').includes(del), 'delta Cep: not one of Cepheus\'s stars');
+  ok(del && P.FIGS.some(f => f.con === 'Cep' && (f.a === del || f.b === del)),
+     'delta Cep: no figure line reaches it');
+  ok(del && P.everyStar(['Cep']).includes(del), 'delta Cep: not on the Cepheus board');
+  ok(del && P.typedAnswers(del, [del]).has('deltacephei') && P.typedAnswers(del, [del]).has('delta'),
+     'delta Cep: "delta Cephei" is not an answer for it');
+  console.log(`  delta Cep: on the figure, Cepheus board is ${P.everyStar(['Cep']).length} stars`);
+}
+
+// -- typing the names. The individual board, answered by typing: the ringed
+// star is named by typing, matched on every keystroke, never on a half-word,
+// and never by a name that belongs to another star on the same board.
+{
+  const R = P.REVIEW;
+  const was = { on: R.on, kind: R.kind, group: R.group, level: R.level, single: R.single,
+                typing: R.typing, halo: P.showHalo };
+  P.setMode(true);
+  R.kind = 'stars'; R.typing = true;
+  const box = document.getElementById('rtype');
+  const type = v => { box.value = v; box.oninput(); };
+  let boards = 0, named = 0, ambig = 0;
+  for (const a of P.singleChoices().flatMap(c => c.cons)) {
+    R.single = a;
+    P.buildBoard(); P.reviewPose(); settle(); P.renderReview();
+    const tag = `typing/${a}`;
+    ok(P.reviewTyping(), `${tag}: not in typing mode`);
+    ok(/id="rtype"/.test(P.reviewHTML()) && !/data-chip=/.test(P.reviewHTML()),
+       `${tag}: the panel is not a box`);
+    ok(typeof box.oninput === 'function', `${tag}: the box is not bound`);
+    const ts = R.targets, board = ts.map(t => t.star);
+    // every label answers for its own star, in both styles, and for no other
+    for (const t of ts) {
+      const mine = P.typedAnswers(t.star, board);
+      for (const lab of [P.properName(t.star), P.bayerName(t.star)].filter(Boolean)) {
+        ok(mine.has(P.typedKey(lab)), `${tag}: "${lab}" is not an answer for itself`);
+        for (const o of ts)
+          if (o !== t && P.typedAnswers(o.star, board).has(P.typedKey(lab))) {
+            ambig++; ok(false, `${tag}: "${lab}" also answers for ${o.label}`);
+          }
+      }
+    }
+    ok(R.cur === ts[0].key, `${tag}: does not start on the brightest`);
+    // played through the box: a wrong name, half a word, then the name
+    let step = 0;
+    while (R.cur && step++ < ts.length + 2) {
+      const t = P.reviewTarget(R.cur);
+      const other = ts.find(o => o !== t);
+      if (other) {
+        type(other.label);
+        ok(R.cur === t.key && !R.place.has(t.key), `${tag}: "${other.label}" was taken for ${t.label}`);
+      }
+      const key = P.typedKey(t.label);
+      const half = t.label.slice(0, Math.max(1, Math.floor(t.label.length / 2)));
+      if (!P.typedAnswers(t.star, board).has(P.typedKey(half))) {
+        type(half);
+        ok(R.cur === t.key, `${tag}: half a name ("${half}") moved it on`);
+      }
+      // shouted, with the Greek character where there is one: still him
+      type(t.label.toUpperCase().replace(/^alpha\b/i, 'α'));
+      ok(R.place.get(t.key) === t.key, `${tag}: typing "${t.label}" did not name it (${key})`);
+      named++;
+    }
+    ok(R.checked && P.reviewScore() === ts.length,
+       `${tag}: typed every name and scored ${P.reviewScore()}/${ts.length}`);
+    ok(new RegExp(`All ${ts.length} named`).test(P.reviewHTML()), `${tag}: the card does not say so`);
+    boards++;
+  }
+
+  // Enter on a name that is another star on the board says so, and names nothing
+  R.single = 'Cyg'; P.buildBoard(); P.reviewPose(); settle(); P.renderReview();
+  {
+    const [t0, t1] = R.targets;
+    box.value = t1.label;
+    box.onkeydown({ key: 'Enter', preventDefault() {} });
+    ok(new RegExp(t1.label).test(R.miss) && R.cur === t0.key && !R.place.size,
+       `typing: Enter on another star's name said "${R.miss}"`);
+    box.value = 'zzzz'; box.onkeydown({ key: 'Enter', preventDefault() {} });
+    ok(/Not that one/.test(R.miss), `typing: Enter on nonsense said "${R.miss}"`);
+    // half-typed text survives a re-render; a new star clears it
+    box.value = t0.label.slice(0, 3); P.renderReview();
+    ok(box.value === t0.label.slice(0, 3), 'typing: a re-render ate what was typed');
+    P.typedSkip(); P.renderReview();
+    ok(R.cur === t1.key && box.value === '', `typing: skip went to ${R.cur} with "${box.value}" left`);
+    // a tap on another ringed star asks about that one
+    const q2 = P.proj.find(q => q.s === R.targets[2].star);
+    ok(q2 && P.reviewClick(q2.x, q2.y) && R.cur === R.targets[2].key,
+       'typing: tapping a ringed star did not make it the one asked');
+    // "show me this one": shown in the truth colour, not counted
+    const g = R.cur;
+    P.typedGiveUp(); P.renderReview();
+    ok(R.shown1.has(g) && !R.place.has(g) && P.reviewScore() === 0,
+       'typing: a shown star was counted as named');
+    DRAWN_AT.length = 0; STYLES.length = 0; settle();
+    ok(DRAWN_AT.some(d => d.t === P.reviewTarget(g).label),
+       'typing: the shown name is not on the sky');
+    // the ring: the asked star gets the wide one, even with halos off
+    P.showHalo = false;
+    ARCS.length = 0; settle();
+    const qc = P.proj.find(q => q.s === P.reviewTarget(R.cur).star);
+    ok(qc && ARCS.some(([x, y, r]) => Math.abs(x - qc.x) < 0.01 && Math.abs(y - qc.y) < 0.01
+                                     && Math.abs(r - (qc.r + 11)) < 0.01),
+       'typing: the asked star is not ringed with halos off');
+    const untouched = R.targets.filter(t => !P.typedDone(t.key) && t.key !== R.cur)
+      .map(t => P.proj.find(q => q.s === t.star)).filter(Boolean);
+    // (a star's own dot is an arc too, so it is the ring's radius that is looked for)
+    ok(untouched.length && !untouched.some(q => ARCS.some(([x, y, r]) => Math.abs(x - q.x) < 0.01
+                                     && Math.abs(y - q.y) < 0.01 && r > q.r + 3)),
+       'typing: halos off, and the stars not yet asked are ringed anyway');
+    P.showHalo = was.halo;
+    // the global keys leave it alone: a digit picks no chip, Enter checks nothing
+    const kd = global.__listeners.keydown || [];
+    kd.forEach(f => f({ key: 'Enter', target: {}, preventDefault() {} }));
+    ok(!R.checked, 'typing: Enter outside the box checked the board');
+    // the switch back to a tray
+    const bt = document.getElementById('review').querySelectorAll('[data-rt]').find(b => b.dataset.rt === '0');
+    ok(!!bt, 'typing: no switch to the tray');
+    bt.onclick();
+    ok(!P.reviewTyping() && /data-chip=/.test(P.reviewHTML()), 'typing: the switch did not bring the tray');
+    R.typing = true;
+  }
+  Object.assign(R, { kind: was.kind, group: was.group, level: was.level, single: was.single,
+                    typing: was.typing });
+  P.buildBoard(); P.setMode(was.on); settle();
+  console.log(`  typing: ${boards} boards, ${named} names typed home, ${ambig} ambiguous`);
+}
+
+// -- greek names. One switch, every place a star is named: the quiz, the
+// sky's labels, the boards -- and never in a question whose answer is the
+// constellation the genitive would give away.
+{
+  const R = P.REVIEW;
+  const deneb = P.STARS().find(s => s.cat && s.cat.id === '* alf Cyg');
+  ok(P.NAME_STYLE === 'proper', 'greek: the default is not proper names');
+  ok(P.starName(deneb) === 'Deneb' && P.starAlt(deneb) === 'alpha Cygni', 'greek: proper mode changed');
+  // a board open with names on it, switched under it
+  const was = { on: R.on, kind: R.kind, group: R.group, level: R.level, single: R.single, typing: R.typing };
+  P.setMode(true);
+  R.kind = 'stars'; R.single = null; R.level = 'medium';
+  R.group = P.REVIEW_GROUPS.findIndex(g => g.id === 'cygnus');
+  P.buildBoard(); P.reviewPose(); settle();
+  const t = R.targets.find(x => x.star === deneb);
+  R.place.set(t.key, t.key);
+  document.getElementById('tGreek').onclick();
+  ok(P.NAME_STYLE === 'greek', 'greek: the button did not switch');
+  ok(localStorage.getItem('quizNameStyle') === 'greek', 'greek: not remembered');
+  ok(document.getElementById('tGreek').classList.contains('on')
+     && !document.getElementById('tProper').classList.contains('on'), 'greek: the buttons do not say so');
+  ok(P.starName(deneb) === 'alpha Cygni' && P.starAlt(deneb) === 'Deneb', 'greek: starName still proper');
+  ok(t.label === 'alpha Cygni' && R.place.get(t.key) === t.key, 'greek: the board lost its placement or label');
+  ok(new Set(R.targets.map(x => x.label)).size === R.targets.length, 'greek: two chips read the same');
+  // the sky: a bright named star is labelled by its letter
+  // A question turns the labels off when it is posed, so the sky is read
+  // with them on and nothing isolated -- and read in BOTH styles, so a sky
+  // that labelled nothing could not pass.
+  P.setMode(false); P.clearIsolate();
+  const lab0 = P.showLabels;
+  if (!lab0) document.getElementById('tLabels').onclick();
+  P.frame(deneb.dir, 60); settle();
+  DRAWN.length = 0; settle();
+  ok(DRAWN.includes('alpha Cygni') && !DRAWN.includes('Deneb'),
+     `greek: the sky does not say "alpha Cygni" (${P.showStarNames ? 'names on' : 'names off'})`);
+  document.getElementById('tProper').onclick();
+  DRAWN.length = 0; settle();
+  ok(DRAWN.includes('Deneb'), 'greek: back in proper, the sky does not say "Deneb"');
+  document.getElementById('tGreek').onclick();
+  if (!lab0) document.getElementById('tLabels').onclick();
+  // the quiz, every generator: no duplicate options, and "which constellation
+  // is X in?" never asks it by a genitive
+  let homes = 0;
+  for (const g of P.GENERATORS)
+    for (let i = 0; i < 30; i++) {
+      const q = g.fn(); if (!q) continue;
+      ok(new Set(q.opts.map(o => o.t)).size === q.opts.length, `greek/${g.kind}: duplicate options`);
+      if (g.kind === 'home') {
+        homes++;
+        const gen = Object.values(P.CON_GEN);
+        ok(!gen.some(x => q.ask.includes(' ' + x + '<')), `greek/home: the ask carries its answer — ${q.ask}`);
+      }
+    }
+  ok(homes > 0, 'greek: no home question was built to check');
+  document.getElementById('tProper').onclick();
+  ok(P.NAME_STYLE === 'proper' && P.starName(deneb) === 'Deneb', 'greek: did not switch back');
+  Object.assign(R, was);
+  P.buildBoard(); P.setMode(was.on); settle();
+  console.log(`  greek: ${homes} home questions kept proper names`);
 }
 
 
