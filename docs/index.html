@@ -353,6 +353,14 @@
 
   #review .off { margin: 9px 0 0; font-size: .74rem; color: var(--warn);
         line-height: 1.4; }
+  #review .off:empty { display: none; }
+  /* The typing board's box: 16px so a phone does not zoom in on focus. */
+  #review .typebox input { width: 100%; box-sizing: border-box;
+        background: #0d1117; border: 1px solid #d2a8ff; border-radius: 8px;
+        color: var(--text); font: inherit; font-size: 16px; padding: 8px 11px; }
+  #review .typebox input:focus { outline: none; box-shadow: 0 0 0 2px #2b1b3d; }
+  #review .go .d { color: var(--dim); font-size: .72rem; flex: 2; }
+  #review .typebox + .off + .go + .tray { margin-top: 12px; }
   #review .off button { background: none; border: none; padding: 0;
         color: var(--run); font: inherit; font-size: .74rem; cursor: pointer;
         text-decoration: underline; }
@@ -600,6 +608,11 @@
     <label>colour</label>
     <button id="tClass" class="seg on">class</button>
     <button id="tNat" class="seg">natural</button>
+  </div>
+  <div class="row">
+    <label>star names</label>
+    <button id="tProper" class="seg on">proper</button>
+    <button id="tGreek" class="seg">greek</button>
   </div>
   <div class="row">
     <label>star styling</label>
@@ -895,6 +908,9 @@ let showLabels = true, obsOnly = false, logDepth = false;
 // star's own label carries its constellation ("gam Cyg"), so above the easy
 // level it answers half the questions on the page by itself.
 let showStarNames = true;
+// How a star is called wherever the page names it: 'proper' (Alderamin) or
+// 'greek' (alpha Cephei). A star with only one of the two keeps that one.
+let NAME_STYLE = 'proper';
 let showHalo = true, pulsing = true;
 // The "there is a spectrum here" ring, on its own switch: it is the one mark
 // that is about this project rather than about the sky, and someone learning
@@ -902,6 +918,13 @@ let showHalo = true, pulsing = true;
 let showRings = true;
 let MAIN_CONS = new Set();      // constellations holding an observed star
 let CON_LABELS = [];            // {abbr, name, stars[]} for the figure captions
+// Lines added to Stellarium's figures, by HIP number. Added here rather than
+// edited into sky_catalog.json so a rebuild of the catalogue cannot drop
+// them. Delta Cephei, the Cepheid itself, is not on the modern Cepheus at
+// all; zeta -> delta puts it on the figure, so it is on the star boards too.
+const FIG_EXTRA = {
+  Cep: [[109492, 110991]],      // zeta Cep -> delta Cep
+};
 let CON_RANK = new Map();       // abbr -> 0 (brightest figure) .. 87
 let CON_ORDER = [];             // the same ranking as a list, brightest first
 let conCut = 88;                // how many of that ranking are drawn
@@ -1692,7 +1715,7 @@ function draw() {
   cx2.textBaseline = 'middle';
   const placed = [];        // shared by both passes, so no two names overlap
   const nameStar = (q, colour, override) => {
-    const nm = override || q.s.label;
+    const nm = override || (NAME_STYLE === 'greek' && bayerName(q.s)) || q.s.label;
     if (!nm) return;
     const x = q.x + q.r + 8, y = q.y;
     const w = cx2.measureText(nm).width;
@@ -1718,7 +1741,11 @@ function draw() {
       // starName, not s.label: the label falls back to prettyId(id), which is
       // the designation -- "bet Car" ringed next to the star is the answer to
       // "which constellation is Miaplacidus in?"
-      if (MARKED.has(q.s)) nameStar(q, MARK_COLOR, starName(q.s));
+      // ...and the proper name while "which constellation is it in?" is
+      // open, whatever the name style: a genitive on the sky is its answer.
+      if (MARKED.has(q.s)) nameStar(q, MARK_COLOR,
+        QUIZ.q && QUIZ.q.kind === 'home' && !QUIZ.answered
+          ? properName(q.s) || starName(q.s) : starName(q.s));
 
   if (showLabels && showStarNames)
     for (const q of proj) {
@@ -2008,7 +2035,8 @@ function build(d) {
         o.unplaced = true;   // resolved by no catalogue entry: reported, not drawn
       }
     }
-    for (const [abbr, segs] of Object.entries(cat.figures || {})) {
+    for (const [abbr, segs0] of Object.entries(cat.figures || {})) {
+      const segs = segs0.concat(FIG_EXTRA[abbr] || []);
       for (const [a, b] of segs) {
         const sa = byHip.get(a), sb = byHip.get(b);
         if (!sa || !sb) continue;
@@ -3774,6 +3802,29 @@ try {
 } catch (e) { /* private window: Toronto it is */ }
 paintOrient();
 
+// Proper names or Bayer letters, everywhere a star is named: the sky's own
+// labels, the quiz's options and the star boards. Remembered in this browser.
+// A question already on the card keeps the names it was dealt with; the next
+// one is dealt in the new style. A board is relabelled in place, so nothing
+// already put down is lost.
+function paintNames() {
+  document.getElementById('tProper').classList.toggle('on', NAME_STYLE === 'proper');
+  document.getElementById('tGreek').classList.toggle('on', NAME_STYLE === 'greek');
+}
+function setNameStyle(v, save) {
+  if (v !== 'proper' && v !== 'greek') return;
+  NAME_STYLE = v;
+  if (save) {
+    try { localStorage.setItem('quizNameStyle', v); } catch (e) { /* private window */ }
+    relabelBoard();
+  }
+  paintNames();
+}
+document.getElementById('tProper').onclick = () => setNameStyle('proper', true);
+document.getElementById('tGreek').onclick = () => setNameStyle('greek', true);
+try { setNameStyle(localStorage.getItem('quizNameStyle'), false); } catch (e) { /* private window */ }
+paintNames();
+
 bClass.onclick = () => { colorMode = 'class'; setGlow(true); paintColor(); };
 bNat.onclick = () => { colorMode = 'natural'; setGlow(false); paintColor(); };
 paintColor();
@@ -3797,6 +3848,8 @@ const HINTS = {
   tHalo:   'Give each star a glow',
   tRings:  'Ring the stars there is a spectrum for',
   tPulse:  'Make the observed-star rings pulse',
+  tProper: 'Call stars by their proper names — Alderamin, Deneb',
+  tGreek:  'Call stars by their Bayer letters — alpha Cephei, alpha Cygni',
   tRawMag: 'Cut faint stars out of the figures too — on under a question',
   b3d:     'Leave the sphere for true distances',
   tLog:    'Compress the distance range',
@@ -4593,12 +4646,22 @@ function bayerName(s) {
   if (m) return m[1] + ' ' + conGen(m[2]);
   return null;
 }
-function starName(s) { return properName(s) || bayerName(s) || s.label || bareId(s); }
-// The second line under an option: the Bayer letter when the name came from
-// somewhere else, so the two spellings are learnt together.
+function starName(s) {
+  return (NAME_STYLE === 'greek'
+    ? bayerName(s) || properName(s) : properName(s) || bayerName(s))
+    || s.label || bareId(s);
+}
+// The second line under an option: the OTHER spelling, whichever of the two
+// the name style put first, so the two are learnt together.
 function starAlt(s) {
   const p = properName(s), b = bayerName(s);
-  return (p && b) ? b : null;
+  return (p && b) ? (NAME_STYLE === 'greek' ? p : b) : null;
+}
+// A star board's own label: what starName() would say, without falling back
+// past the two names a board is ever asked about.
+function boardName(s) {
+  return NAME_STYLE === 'greek' ? bayerName(s) || properName(s)
+                                : properName(s) || bayerName(s);
 }
 // An option's own sub-line with the designation in front of it. The name is
 // an alias that about 450 stars have; the designation is the reference, and
@@ -4906,7 +4969,10 @@ function qFigure() {
       const n = (CON_RANK.get(a) ?? 0) + 1;
       return `<em>${esc(conName(a))}</em>${esc(story)}. Its stars are named in the `
         + `genitive, <em>${esc(conGen(a))}</em> — so its brightest, `
-        + `${esc(starName(bright))}, is also ${esc(bayerName(bright) || '')}.`
+        + (NAME_STYLE === 'greek'
+          ? `${esc(bayerName(bright) || starName(bright))}`
+            + `${properName(bright) ? ' (' + esc(properName(bright)) + ')' : ''}.`
+          : `${esc(starName(bright))}, is also ${esc(bayerName(bright) || '')}.`)
         + `<div class="d">${info.stars.length} stars carry the figure. `
         + `It is ${n}${ord(n)} of ${CON_ORDER.length} by the light the shape `
         + `actually puts on the sky.</div>`;
@@ -5110,9 +5176,9 @@ function qPart() {
         if (star.sp) bits.push(esc(star.sp));
         if (star.vmag !== null && star.vmag !== undefined) bits.push('mag ' + star.vmag.toFixed(2));
         if (star.dist) bits.push(fmtDist(star.dist));
-        const b = bayerName(star);
-        return `<em>${esc(starName(star))}</em>${b && properName(star)
-                  ? ' (' + esc(b) + ')' : ''} is ${esc(what)}.`
+        const alt = starAlt(star);
+        return `<em>${esc(starName(star))}</em>${alt
+                  ? ' (' + esc(alt) + ')' : ''} is ${esc(what)}.`
           + `<div class="d">${bits.join(' · ')}</div>`;
       },
     };
@@ -5246,7 +5312,9 @@ function qHome() {
   const opts = shuffle([s.con, ...others]);
   return {
     kind: 'home', label: 'the stars in a figure',
-    ask: `<em>${esc(starName(s))}</em> — which constellation is it in?`,
+    // Always the proper name, whatever the name style: "alpha Cygni" carries
+    // its constellation in its genitive, and would be its own answer.
+    ask: `<em>${esc(properName(s) || starName(s))}</em> — which constellation is it in?`,
     opts: opts.map(x => ({ t: conName(x) })),
     answer: opts.indexOf(s.con),
     pose() {
@@ -5259,7 +5327,7 @@ function qHome() {
       // the question becomes "which shape is it part of" -- which is the
       // thing worth learning. Above easy the view is left exactly where it
       // was, because finding the star is the question.
-      if (markStars([s], starName(s))) frame(s.dir, 60);
+      if (markStars([s], properName(s) || starName(s))) frame(s.dir, 60);
     },
     reveal() {
       isolate([s.con]); setLabels(true);
@@ -5267,7 +5335,7 @@ function qHome() {
     },
     why() {
       const b = bayerName(s);
-      return `${esc(starName(s))} is in <em>${esc(conName(s.con))}</em>`
+      return `${esc(properName(s) || starName(s))} is in <em>${esc(conName(s.con))}</em>`
         + (b ? `, and its designation says so: <em>${esc(b)}</em> — the genitive of `
              + `${esc(conName(s.con))} is ${esc(conGen(s.con))}.` : '.')
         + `<div class="d">${s.sp ? esc(s.sp) + ' · ' : ''}mag `
@@ -5901,6 +5969,10 @@ const REVIEW = {
   kind: 'shapes',
   level: 'easy',        // the star board's: see REVIEW_LEVELS
   single: null,         // the star board's "individual": one constellation, or null
+  typing: true,         // "individual" answered by typing the name, not from a tray
+  cur: null,            // typing: the target key being asked about
+  shown1: new Set(),    // typing: targets given away with "show me this one"
+  miss: '',             // typing: what a wrong Enter has to say, until the next key
   targets: [],          // {key, label, stars, dir, star?}
   chips: [],            // the same keys, shuffled: the tray's order
   place: new Map(),     // target key -> the chip key put on it
@@ -6038,6 +6110,146 @@ function reviewAlt(key) {
   return t && t.star ? starAlt(t.star) : null;
 }
 
+// ---- typing the names ----------------------------------------------------
+// The individual board, answered from memory rather than recognised from a
+// tray: one star at a time is ringed and you type what it is called. There
+// is no submit. Every keystroke is checked against the star's own list of
+// right answers, and the moment what is in the box IS one of them the star
+// goes green and the next one is ringed.
+//
+// That is safe without fuzzy matching for one reason: the box is only ever
+// compared with the star that is ringed, and only for an exact (normalised)
+// match. A half-typed "Alder" matches nothing, so nothing fires early. The
+// price of exact is spelling, and the list is generous about everything
+// that is not spelling: case, accents, spaces and hyphens, the Greek letter
+// alone or with its constellation, spelled out or abbreviated, or typed as
+// the Greek character itself.
+function reviewTyping() { return !!reviewSingle() && REVIEW.typing; }
+
+const GREEK_CHAR = {
+  'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon',
+  'ζ': 'zeta', 'η': 'eta', 'θ': 'theta', 'ϑ': 'theta', 'ι': 'iota',
+  'κ': 'kappa', 'λ': 'lambda', 'μ': 'mu', 'ν': 'nu', 'ξ': 'xi',
+  'ο': 'omicron', 'π': 'pi', 'ρ': 'rho', 'σ': 'sigma', 'ς': 'sigma',
+  'τ': 'tau', 'υ': 'upsilon', 'φ': 'phi', 'ϕ': 'phi', 'χ': 'chi',
+  'ψ': 'psi', 'ω': 'omega',
+};
+function typedKey(t) {
+  return String(t || '').toLowerCase()
+    .replace(/[α-ωϑϕς]/g, c => GREEK_CHAR[c] || c)
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, c => '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c))
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+// Every spelling that counts as naming this star, normalised. `board` is
+// the rest of the board: "beta" alone only counts when no other star on it
+// is a beta too (beta¹ and beta² Cygni), and then the number is needed.
+function typedAnswers(s, board) {
+  const out = new Set();
+  const add = t => { const k = typedKey(t); if (k) out.add(k); };
+  const p = properName(s);
+  if (p) add(p);
+  const id = bareId(s);
+  // Greek: '* bet01 Cyg' -> beta1, beta1 cygni, beta1 cyg, bet1 cyg ...
+  let m = /^([a-zA-Z]{2,3}\.?)(\d*)\s+(\w+)(?:\s+([A-Z]))?$/.exec(id);
+  let letter = null, n = '', con = null, comp = '';
+  if (m && GREEK[m[1].toLowerCase()]) {
+    comp = (m[4] || '').toLowerCase();
+    letter = [GREEK[m[1].toLowerCase()], m[1].toLowerCase().replace('.', '')];
+    if (letter[0] === 'xi') letter.push('ksi');
+    if (letter[0] === 'omicron') letter.push('omi');
+    if (letter[0] === 'theta') letter.push('tet');
+    n = m[2] ? String(parseInt(m[2], 10)) : ''; con = m[3];
+  } else if ((m = /^([a-z]|[A-Z]{1,2}|V\d{3,4}|\d+)(\d*)\s+(\w+)(?:\s+([A-Z]))?$/.exec(id))) {
+    // a Latin letter, a variable-star designation, or a Flamsteed number
+    letter = [m[1]];
+    comp = (m[4] || '').toLowerCase();
+    n = m[2] ? String(parseInt(m[2], 10)) : ''; con = m[3];
+  }
+  if (letter) {
+    const cons = [con, conGen(con), conName(con)].filter(Boolean);
+    const bare = !n || !(board || []).some(o => o !== s && sameLetter(o, letter[0]));
+    for (const L of letter) {
+      // mu Orionis A: with its component letter or without it
+      for (const tail of ['', ...cons])
+        for (const c of comp ? ['', comp] : ['']) {
+          if (c && !tail) continue;          // "mua" is not a way to say it
+          add(L + n + tail + c);
+          if (n && bare) add(L + tail + c);
+        }
+    }
+  }
+  // the label the observer gave it, when it has a spectrum here
+  if (s.obs && s.label) add(s.label);
+  return out;
+}
+function sameLetter(s, L) {
+  const m = /^([a-zA-Z]{2,3}\.?)\d*\s/.exec(bareId(s));
+  return !!m && GREEK[m[1].toLowerCase()] === L;
+}
+function curTarget() { return REVIEW.cur ? reviewTarget(REVIEW.cur) : null; }
+function typedDone(k) { return REVIEW.place.get(k) === k || REVIEW.shown1.has(k); }
+// The next star still to name, after `from` in the board's own order --
+// brightest first, which is the order a sky is learnt in.
+function nextUntyped(from) {
+  const ks = REVIEW.targets.map(t => t.key);
+  const at = Math.max(-1, ks.indexOf(from));
+  for (let i = 1; i <= ks.length; i++) {
+    const k = ks[(at + i) % ks.length];
+    if (!typedDone(k)) return k;
+  }
+  return null;
+}
+// Called on every keystroke. True when the box now names the ringed star.
+function typedInput(text) {
+  REVIEW.miss = '';
+  const t = curTarget();
+  if (!t || REVIEW.checked) return false;
+  const k = typedKey(text);
+  if (!k || !typedAnswers(t.star, REVIEW.targets.map(x => x.star)).has(k)) return false;
+  REVIEW.place.set(t.key, t.key);
+  typedAdvance();
+  return true;
+}
+// Enter on a box that does not match: the one moment a miss is said out loud.
+// If what was typed is another star on this board, it says so -- you know
+// the name, just not which one it is.
+function typedEnter(text) {
+  const t = curTarget();
+  const k = typedKey(text);
+  if (!t || !k) { REVIEW.miss = ''; return; }
+  const board = REVIEW.targets.map(x => x.star);
+  const other = REVIEW.targets.find(x => x !== t && typedAnswers(x.star, board).has(k));
+  REVIEW.miss = other
+    ? `${other.label} is on this board, but it is not the ringed star.`
+    : `Not that one — keep trying, or skip it.`;
+}
+function typedAdvance() {
+  REVIEW.cur = nextUntyped(REVIEW.cur);
+  if (!REVIEW.cur) checkBoard();
+}
+function typedSkip() {
+  const n = nextUntyped(REVIEW.cur);
+  if (n) REVIEW.cur = n;
+  REVIEW.miss = '';
+}
+function typedGiveUp() {
+  if (!REVIEW.cur) return;
+  REVIEW.shown1.add(REVIEW.cur);
+  REVIEW.miss = '';
+  typedAdvance();
+}
+
+// The name style changed under an open board: every label is said again in
+// the new style, and the tray re-sorted if it is a sorted one. Placements are
+// kept by key, so nothing put down moves.
+function relabelBoard() {
+  if (REVIEW.kind !== 'stars' || !REVIEW.targets.length) return;
+  for (const t of REVIEW.targets) if (t.star) t.label = boardName(t.star);
+  if (REVIEW.level !== 'easy' || reviewSingle()) REVIEW.chips = trayOrder(REVIEW.targets);
+  if (REVIEW.on) renderReview();
+}
+
 // ---- building a board ----------------------------------------------------
 function buildBoard() {
   const g = reviewGroup();
@@ -6054,7 +6266,7 @@ function buildBoard() {
   if (REVIEW.kind === 'planets') { buildPlanets(); return; }
   if (REVIEW.kind === 'stars') {
     ts = reviewStarPool(REVIEW.level)
-      .map(s => withDir({ key: s.id, label: properName(s) || bayerName(s),
+      .map(s => withDir({ key: s.id, label: boardName(s),
                           stars: [s], star: s }));
   } else {
     for (const a of g.cons) ts.push(...conTargets(a));
@@ -6073,6 +6285,9 @@ function buildBoard() {
   REVIEW.checked = false;
   REVIEW.shown = false;
   REVIEW.offFrame = REVIEW.dimmed = 0;
+  REVIEW.cur = ts.length ? ts[0].key : null;
+  REVIEW.shown1 = new Set();
+  REVIEW.miss = '';
 }
 
 // A tray of thirty or ninety names is not one you can scan, and a shuffled
@@ -6084,7 +6299,7 @@ function buildBoard() {
 // the Greek, Flamsteed numbers last.
 const GREEK_ORDER = Object.values(GREEK);
 function trayKey(t) {
-  if (properName(t.star)) return [0, t.label, 0, 0];
+  if (t.label === properName(t.star)) return [0, t.label, 0, 0];
   const m = /^(\S+?)([⁰¹²³⁴⁵\d]*) (.+)$/.exec(t.label) || [null, t.label, '', ''];
   const sup = parseInt(m[2].replace(/[⁰¹²³⁴⁵]/g, c => '⁰¹²³⁴⁵'.indexOf(c)), 10) || 0;
   const gi = GREEK_ORDER.indexOf(m[1]);
@@ -6264,6 +6479,14 @@ function reviewHit(px, py) {
 // board is placed in full and then checked, so a placement is a statement
 // that can still be taken back.
 function reviewClick(px, py) {
+  if (reviewTyping()) {
+    if (REVIEW.checked) return false;
+    const t = reviewHit(px, py);
+    if (!t || typedDone(t.key)) return false;
+    REVIEW.cur = t.key; REVIEW.miss = '';
+    renderReview(); typeFocus();
+    return true;
+  }
   if (!REVIEW.sel || REVIEW.checked) return false;
   const t = reviewHit(px, py);
   if (!t) return false;
@@ -6363,14 +6586,40 @@ function drawReviewLabels(at) {
   //
   // The check brings them back whatever the switch says, on the quiz's own
   // precedent: once the answer is in, the sky stops holding anything back.
-  if (REVIEW.kind === 'stars' && (showHalo || REVIEW.checked)) {
+  // Typing rings the star being asked about whatever the switch says -- it
+  // is the question -- and the ones already named in their own colour.
+  const typing = reviewTyping();
+  if (REVIEW.kind === 'stars' && (showHalo || REVIEW.checked || typing)) {
     for (const t of REVIEW.targets) {
       const q = shown.get(t.star);
       if (!q) continue;
       const p = q;
       const got = REVIEW.place.get(t.key);
       const right = got === t.key;
-      const col = !REVIEW.checked ? REV_PENDING : right ? REV_RIGHT : REV_WRONG;
+      const cur = typing && !REVIEW.checked && t.key === REVIEW.cur;
+      const done = typing && typedDone(t.key);
+      if (typing && !cur && !done && !showHalo && !REVIEW.checked) continue;
+      const col = typing
+        ? (right ? REV_RIGHT : REVIEW.shown1.has(t.key) ? REV_TRUTH : REV_PENDING)
+        : !REVIEW.checked ? REV_PENDING : right ? REV_RIGHT : REV_WRONG;
+      if (cur) {
+        // the one being asked about: wider, brighter, and a second ring
+        const R1 = q.r + 11;
+        cx2.lineWidth = 2.4;
+        cx2.strokeStyle = hexA(col, 1);
+        cx2.beginPath(); cx2.arc(p.x, p.y, R1, 0, 6.2832); cx2.stroke();
+        cx2.lineWidth = 1;
+        cx2.strokeStyle = hexA(col, 0.45);
+        cx2.beginPath(); cx2.arc(p.x, p.y, R1 + 6, 0, 6.2832); cx2.stroke();
+        continue;
+      }
+      if (typing && !done) {
+        // the rest of the board, quietly: where the others are, nothing more
+        cx2.lineWidth = 1;
+        cx2.strokeStyle = hexA(col, 0.35);
+        cx2.beginPath(); cx2.arc(p.x, p.y, q.r + 6, 0, 6.2832); cx2.stroke();
+        continue;
+      }
       const r = (q ? q.r : 2) + 7;
       // Enough glow to find a magnitude-3 dot against the whole sky and no
       // more. It was three times this while it was competing with the
@@ -6429,6 +6678,11 @@ function drawReviewLabels(at) {
     // under it. Two names on one shape is the thing the board was asking you
     // to sort out, and leaving the mistake up next to the correction is the
     // one arrangement that still looks like the question.
+    if (typing) {
+      if (right) write(t.label, x, p.y, REV_RIGHT);
+      else if (REVIEW.shown1.has(t.key)) write(t.label, x, p.y, REV_TRUTH);
+      continue;
+    }
     const replaced = REVIEW.shown && !right;
     if (got && !REVIEW.checked) write(reviewLabel(got), x, p.y, REV_PENDING);
     else if (got && !replaced)
@@ -7317,6 +7571,51 @@ function planetPanelHTML() {
 }
 
 // ---- the panel -----------------------------------------------------------
+function typeFocus() {
+  const b = qel('rtype');
+  if (b && b.focus) try { b.focus(); } catch (e) { /* not focusable */ }
+}
+// The typing board's panel: which star, the box, and what you have named.
+function typingPanelHTML(n, right) {
+  let h = '';
+  const t = curTarget();
+  if (!REVIEW.checked) {
+    h += `<p class="ask">The star in the bright ring — <em>type its name</em>. `
+      + `${NAME_STYLE === 'greek' ? 'Its Greek letter' : 'Its proper name'} or its `
+      + `${NAME_STYLE === 'greek' ? 'proper name' : 'Greek letter'} both count `
+      + `(“alpha”, “α”, “alpha ${esc(t ? conGen(t.star.con) : '')}”). `
+      + `It is marked as soon as it is right — no need to press anything.</p>`;
+    h += `<div class="typebox"><input id="rtype" type="text" autocomplete="off" `
+      + `autocorrect="off" autocapitalize="off" spellcheck="false" `
+      + `placeholder="star ${REVIEW.targets.indexOf(t) + 1} of ${n}…" aria-label="the ringed star's name">`
+      + `</div><p class="off" id="rmiss">${esc(REVIEW.miss || '')}</p>`;
+    h += `<div class="go"><button id="rskip">skip</button>`
+      + `<button id="rgive">show me this one</button>`
+      + `<span class="d">or tap a ringed star to name that one</span></div>`;
+  }
+  // what has been named so far, in the board's own order
+  const done = REVIEW.targets.filter(x => typedDone(x.key));
+  if (done.length) {
+    h += `<div class="tray">`;
+    for (const x of done) {
+      const ok = REVIEW.place.get(x.key) === x.key;
+      const alt = starAlt(x.star);
+      h += `<button class="${ok ? 'right' : 'wrong'}" disabled>${esc(x.label)}`
+        + `${alt ? ` <span class="d">· ${esc(alt)}</span>` : ''}</button>`;
+    }
+    h += `</div>`;
+  }
+  if (REVIEW.checked) {
+    h += `<div class="why${right < n ? ' miss' : ''}">`
+      + (right === n ? `All ${n} named from memory.`
+         : `${right} of ${n} named; ${n - right} shown.`)
+      + `<div class="d">Try another constellation, or its whole group at hard.</div></div>`;
+    h += `<div class="go"><button class="primary" id="ragain">again</button>`
+      + `<span class="kbd">⏎</span></div>`;
+  }
+  return h;
+}
+
 function renderReview() {
   const el = qel('review');
   if (!el) return;
@@ -7333,6 +7632,7 @@ function renderReview() {
                                                ? 'in place' : 'placed right'}`
         : REVIEW.kind === 'map' ? `${n} shapes, shuffled`
         : REVIEW.kind === 'planets' ? `${n} paths, shuffled`
+        : reviewTyping() ? `${right} of ${n} named`
                          : `${put} of ${n} placed`}</span></div>`;
 
   if (spec) {
@@ -7349,6 +7649,8 @@ function renderReview() {
     h += planetPanelHTML();
   } else if (REVIEW.kind === 'map') {
     h += mapPanelHTML();
+  } else if (reviewTyping()) {
+    h += typingPanelHTML(n, right);
   } else {
     // The instruction has to describe the sky the reader is actually looking
     // at: "twelve stars are ringed" over an unmarked sky is the card telling
@@ -7365,7 +7667,7 @@ function renderReview() {
     // constellation -- and without a line between them the second run reads
     // as the alphabet starting over. Only when there are both.
     const sorted = REVIEW.kind === 'stars' && (REVIEW.level !== 'easy' || !!reviewSingle());
-    const named = k => { const t = reviewTarget(k); return !!(t && properName(t.star)); };
+    const named = k => { const t = reviewTarget(k); return !!(t && t.label === properName(t.star)); };
     const split = sorted && REVIEW.chips.some(named)
       ? REVIEW.chips.findIndex(k => !named(k)) : -1;
     for (const k of REVIEW.chips) {
@@ -7432,8 +7734,8 @@ function renderReview() {
         // The Bayer name is what a star board is really teaching -- the
         // proper name gets you to the star, and the genitive gets you from
         // the star back to the constellation.
-        const teach = t.star
-          ? ` <span class="d">· ${esc(bayerName(t.star) || '')}</span>` : '';
+        const teach = t.star && starAlt(t.star)
+          ? ` <span class="d">· ${esc(starAlt(t.star))}</span>` : '';
         misses.push(`<li><em>${esc(t.label)}</em>${teach} — `
           + `${got ? 'you put ' + esc(reviewLabel(got)) + ' there' : 'nothing placed'}</li>`);
       }
@@ -7475,6 +7777,11 @@ function renderReview() {
       h += `</optgroup>`;
     }
     h += `</select></div>`;
+    if (one)
+      h += `<div class="lab">answer by</div><div class="segs">`
+        + `<button data-rt="1" class="${REVIEW.typing ? 'on' : ''}">typing the name</button>`
+        + `<button data-rt="0" class="${REVIEW.typing ? '' : 'on'}">picking from a list</button>`
+        + `</div>`;
   }
   h += `<div class="lab">what to review</div><div class="segs">`;
   for (const k of REVIEW_KINDS) {
@@ -7502,8 +7809,44 @@ function renderReview() {
       + `neighbours</button></div>`;
   h += `</div>`;
 
+  // A re-render must not eat what is half-typed: the board re-renders when a
+  // target slides off the edge, mid-word. Same star, same text, same caret.
+  const box0 = qel('rtype');
+  const kept = box0 && box0.dataset && box0.dataset.k === String(REVIEW.cur)
+    ? { v: box0.value || '', focus: document.activeElement === box0 } : null;
   el.innerHTML = h;
   if (spec) paintLadder(el);
+  const box = reviewTyping() ? qel('rtype') : null;
+  if (box) {
+    if (box.dataset) box.dataset.k = String(REVIEW.cur);
+    box.value = kept ? kept.v : '';
+    box.oninput = () => {
+      const was = REVIEW.miss;
+      if (typedInput(box.value)) { renderReview(); typeFocus(); }
+      else if (was) { const m = qel('rmiss'); if (m) m.textContent = ''; }
+    };
+    box.onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (REVIEW.checked) { buildBoard(); reviewPose(); renderReview(); typeFocus(); return; }
+      typedEnter(box.value);
+      const m = qel('rmiss'); if (m) m.textContent = REVIEW.miss;
+    };
+    if (kept && kept.focus) typeFocus();
+  }
+  const sk = qel('rskip');
+  if (sk) sk.onclick = () => { typedSkip(); renderReview(); typeFocus(); };
+  const gu = qel('rgive');
+  if (gu) gu.onclick = () => { typedGiveUp(); renderReview(); typeFocus(); };
+  el.querySelectorAll('[data-rt]').forEach(b => {
+    b.onclick = () => {
+      const on = b.dataset.rt === '1';
+      if (on === REVIEW.typing) return;
+      REVIEW.typing = on;
+      buildBoard(); reviewPose(); renderReview();
+      if (on) typeFocus();
+    };
+  });
 
   el.querySelectorAll('[data-planet]').forEach(b => {
     b.onclick = () => selectPlanet(b.dataset.planet);
@@ -7641,6 +7984,14 @@ window.addEventListener('keydown', e => {
   // the sky it was being played on away.
   if (REVIEW.on) {
     if (REVIEW.kind === 'spectra') return;
+    // Typing has its own box, and a key that lands outside it goes there.
+    if (reviewTyping()) {
+      if (e.key === 'Enter') {
+        if (REVIEW.checked) { buildBoard(); reviewPose(); renderReview(); }
+        typeFocus(); e.preventDefault();
+      }
+      return;
+    }
     if (/^[1-9]$/.test(e.key)) {
       const i = parseInt(e.key, 10) - 1;
       if (REVIEW.kind === 'planets' && i < REVIEW.targets.length) {
