@@ -267,6 +267,8 @@ src += '\n;globalThis.__page = { build, resize, quizBoot, nextQuestion, answer, 
      + 'get SKY_INSET() { return SKY_INSET; }, set SKY_INSET(v) { SKY_INSET = v; }, '
      + 'visH, oy0, focalOf, touchSlop, syncSheet, unproject, camera, '
      + 'SNAPS, SHEET_MIN, sheetMax, cycleSnap, setSheetPx, tapSlop, clearIsolate, '
+     + 'kbEnter, kbExit, kbPlace, kbMax, KB_SKY_MIN, get KBD() { return KBD; }, '
+     + 'get SKY_TOP() { return SKY_TOP; }, '
      + 'get snapAt() { return snapAt; }, set snapAt(v) { snapAt = v; }, '
      + 'get sheetPx() { return sheetPx; }, '
      + 'get sheetDrag() { return sheetDrag; }, '
@@ -3060,6 +3062,74 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
   P.SKY_INSET = wasInset;
   console.log('  grab bar: taps cycle peek/half/full, drags set any height '
     + `between ${P.SHEET_MIN} and ${P.sheetMax()}px, and the sky re-frames on release`);
+}
+
+// ============================================ the keyboard
+// Typing a star's name on a phone brings up the keyboard, which a browser
+// slides over the bottom of the layout -- where the sheet is anchored. The
+// sheet has to move up onto it, fold down to the box, stay draggable, and
+// come back to exactly the height it had when the box lets go.
+{
+  const el = document.getElementById('sheetgrab');
+  const railEl = document.getElementById('rail');
+  const wasInset = P.SKY_INSET, wasSnap = P.snapAt, wasPhone = P.PHONE;
+  global.window.matchMedia = q => ({ matches: /max-width:\s*720px/.test(q) });
+  const KB = 350;
+  global.window.visualViewport = { offsetTop: 0, height: P.H() - KB };
+  const drag = (from, to) => {
+    el._fire('pointerdown', { clientY: from, pointerId: 1 });
+    el._fire('pointermove', { clientY: to, pointerId: 1 });
+    el._fire('pointerup', { clientY: to, pointerId: 1 });
+  };
+
+  P.snapAt = 1;
+  P.syncSheet(false);
+  P.setSheetPx(420);                     // a height the user dragged to before
+  P.kbEnter();
+  ok(P.KBD && document.body.classList.contains('kb'), 'focus on a phone did not lift the sheet');
+  ok(railEl.style['--lift'] === KB + 'px', `the sheet sits ${railEl.style['--lift']} up, the keyboard is ${KB}px`);
+  ok(railEl.style['--sheet'] === P.KBD.px + 'px' && P.KBD.px < 420,
+     `typing left the sheet ${railEl.style['--sheet']} tall`);
+
+  // dragged while typing: its own height, inside the room above the keyboard
+  drag(600, 100);
+  ok(P.sheetPx === 420, `a drag while typing moved the saved height to ${P.sheetPx}`);
+  ok(P.KBD.px === P.kbMax() && P.kbMax() === P.H() - KB - P.KB_SKY_MIN,
+     `dragged up while typing to ${P.KBD.px}px, room allows ${P.kbMax()}`);
+  ok(railEl.style['--sheet'] === P.KBD.px + 'px', `--sheet is ${railEl.style['--sheet']} while typing`);
+  drag(600, 4000);
+  ok(P.KBD.px === P.SHEET_MIN, `dragged down while typing to ${P.KBD.px}px`);
+  // a tap goes between snug and tall, not round the three snaps
+  const snapWas = P.snapAt;
+  el._fire('pointerdown', { clientY: 600, pointerId: 1 });
+  el._fire('pointerup', { clientY: 600, pointerId: 1 });
+  ok(P.KBD.px === P.kbMax() && P.snapAt === snapWas, `a tap while typing gave ${P.KBD.px}px`);
+
+  // a panned page: the sky starts below the pan
+  global.window.visualViewport = { offsetTop: 120, height: P.H() - KB - 120 + 40 };
+  P.kbPlace(); P.syncSheet(false);
+  ok(P.SKY_TOP === 120, `a 120px pan left the sky's top at ${P.SKY_TOP}`);
+  ok(railEl.style['--lift'] === (KB - 40) + 'px', `panned, the sheet sits ${railEl.style['--lift']} up`);
+
+  P.kbExit();
+  ok(!P.KBD && !document.body.classList.contains('kb'), 'the keyboard going left the sheet lifted');
+  ok(railEl.style['--sheet'] === '420px' && P.sheetPx === 420,
+     `the box let go and the sheet came back ${railEl.style['--sheet']}, not 420px`);
+  ok(P.SKY_TOP === 0 && !railEl.style['--lift'], 'the sky kept the keyboard\'s offsets');
+
+  // and none of it off a phone
+  P.PHONE = false;
+  P.kbEnter();
+  ok(!P.KBD, 'the box lifted a sheet on a desktop');
+
+  delete global.window.matchMedia;
+  delete global.window.visualViewport;
+  P.snapAt = wasSnap; P.PHONE = wasPhone;
+  P.setSheetPx(null);
+  P.syncSheet(false);
+  P.SKY_INSET = wasInset;
+  console.log(`  keyboard: the sheet sits on a ${KB}px keyboard, drags inside the room above it, `
+    + 'and goes back to its own height when the box lets go');
 }
 
 // ============================================ the ring around a board
