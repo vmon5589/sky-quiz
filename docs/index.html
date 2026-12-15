@@ -515,6 +515,12 @@
        top of that is the sheet arriving where the finger was a moment ago. */
     body.sheet-dragging #rail { transition: none; }
 
+    /* Typing on the star board: the sheet sits on the keyboard instead of
+       behind it, and folds down to the box. --lift and the height are set by
+       kbPlace(); see "the keyboard" in the script. */
+    body.kb #rail { bottom: var(--lift, 0px); padding-bottom: 10px; }
+    body.kb #mode, body.kb #review .ask { display: none; }
+
     /* A finger is about 44px and does not get bigger when the text does, so
        these stay in px while the type around them stays in rem. */
     #quiz .opts button, #review .tray button, #review .go button,
@@ -995,8 +1001,16 @@ const ex = e => e.clientX - CVX, ey = e => e.clientY - CVY;
 // what the arithmetic returned before -- which is what golden_desktop.json is
 // there to keep true.
 let SKY_INSET = 0;
+// ...and the top of it, which is zero except while the on-screen keyboard is
+// up: a browser may then pan the page down to show the box being typed in,
+// and the sky's visible strip starts that far below the canvas's top edge.
+// See "the keyboard" below.
+let SKY_TOP = 0;
+// The keyboard's state while the review's type box has focus on a phone, or
+// null. Declared up here because draw() reads it (starScale) from boot on.
+let KBD = null;
 let PHONE = false;          // read on a change, not per star per frame
-function visH() { return Math.max(80, H - SKY_INSET); }
+function visH() { return Math.max(80, H - SKY_INSET - SKY_TOP); }
 
 // A star is drawn in PIXELS and a constellation is drawn in DEGREES. On a
 // phone the figure shrinks with the screen and the dots do not, so the shape
@@ -1019,10 +1033,10 @@ const STAR_KNEE = 9;
 function starScale() {
   if (!PHONE) return 1;
   return Math.max(0.5,
-                  Math.min(1, Math.pow(Math.min(W, visH()) / STAR_REF, 0.65)));
+                  Math.min(1, Math.pow(Math.min(W, KBD ? KBD.starH : visH()) / STAR_REF, 0.65)));
 }
 function ox0() { return W / 2; }
-function oy0() { return visH() / 2; }
+function oy0() { return SKY_TOP + visH() / 2; }
 function focalOf() { return (visH() / 2) / (2 * Math.tan(fovDeg * Math.PI / 720)); }
 
 function resize() {
@@ -7573,7 +7587,7 @@ function planetPanelHTML() {
 // ---- the panel -----------------------------------------------------------
 function typeFocus() {
   const b = qel('rtype');
-  if (b && b.focus) try { b.focus(); } catch (e) { /* not focusable */ }
+  if (b && b.focus) try { b.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
 }
 // The typing board's panel: which star, the box, and what you have named.
 function typingPanelHTML(n, right) {
@@ -8058,16 +8072,31 @@ function syncSheet(reframe) {
   // it was dragged on may since have rotated, and 88% of the old one can be
   // taller than the new one is. Off a phone there is no sheet to be tall.
   if (!phone) setSheetPx(null);
+  else if (KBD) kbSetPx(KBD.px);       // typing: its own height, see below
   else if (sheetPx !== null) setSheetPx(sheetPx);
   else document.body.classList.add(SNAPS[snapAt]);
-  const was = SKY_INSET;
+  if (!phone && KBD) kbExit();
+  const was = SKY_INSET, wasTop = SKY_TOP;
   // The sheet is over the canvas, so what it covers is its height -- except
   // when the rail is folded away entirely, which is still the desktop's own
   // escape hatch and leaves the sky whole.
-  SKY_INSET = phone && !document.body.classList.contains('railed')
-    ? Math.round((rail && rail.getBoundingClientRect().height) || 0)
-    : 0;
-  if (was !== SKY_INSET && reframe) reframeForSheet();
+  //
+  // With the keyboard up the sheet is lifted off the bottom to sit on it, so
+  // what is hidden is everything from the sheet's top edge down, keyboard
+  // and all -- and the browser may have panned the page, which moves the
+  // top of the visible sky too.
+  const railed = document.body.classList.contains('railed');
+  if (phone && !railed && KBD && rail) {
+    const r = rail.getBoundingClientRect();
+    SKY_TOP = Math.max(0, Math.round(KBD.top - CVY));
+    SKY_INSET = Math.max(0, Math.round(CVY + H - r.top));
+  } else {
+    SKY_TOP = 0;
+    SKY_INSET = phone && !railed
+      ? Math.round((rail && rail.getBoundingClientRect().height) || 0)
+      : 0;
+  }
+  if ((was !== SKY_INSET || wasTop !== SKY_TOP) && reframe) reframeForSheet();
 }
 
 // The sky was framed to fit a different amount of screen, so it is framed
@@ -8100,6 +8129,7 @@ let sheetPx = null;          // a dragged height in px, or null while snaps rule
 let sheetDrag = null;
 
 function setSheetPx(px) {
+  if (KBD && px !== null) { kbSetPx(px); return; }
   sheetPx = px === null ? null
     : Math.max(SHEET_MIN, Math.min(sheetMax(), Math.round(px)));
   if (!rail || !rail.style) return;
@@ -8108,6 +8138,11 @@ function setSheetPx(px) {
 }
 
 function cycleSnap() {
+  if (KBD) {
+    kbSetPx(KBD.px > KBD.fit + 8 ? KBD.fit : kbMax());
+    syncSheet(true);
+    return;
+  }
   setSheetPx(null);
   for (const c of SNAPS) document.body.classList.remove(c);
   snapAt = (snapAt + 1) % SNAPS.length;
@@ -8139,9 +8174,20 @@ grabEl.addEventListener('pointermove', e => {
   // Only the height moves while the finger is down. The sky is re-framed on
   // release: reading the rail's box per move is a forced layout per frame,
   // which is the reason ex()/ey() exist.
-  if (sheetDrag.moved) setSheetPx(sheetDrag.h + dy);
+  if (sheetDrag.moved) { setSheetPx(sheetDrag.h + dy); sheetFollow(); }
   if (e.preventDefault) e.preventDefault();
 });
+// ...but the sky does follow the finger, at most once a frame: drag the
+// sheet down and the board grows into the room it leaves, drag it up and the
+// board shrinks to stay above it. One layout read per painted frame, not one
+// per pointer event.
+let sheetFollowing = false;
+function sheetFollow() {
+  const raf = typeof window !== 'undefined' && window.requestAnimationFrame;
+  if (!raf || sheetFollowing) return;
+  sheetFollowing = true;
+  raf(() => { sheetFollowing = false; if (sheetDrag) syncSheet(true); });
+}
 
 function endSheetDrag(e) {
   if (!sheetDrag) return;
@@ -8160,6 +8206,123 @@ grabEl.onclick = e => { if (e && e.preventDefault) e.preventDefault(); };
 grabEl.addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') { cycleSnap(); e.preventDefault(); }
 });
+
+// ---- the keyboard --------------------------------------------------------
+// The typing board is the one place the page asks a phone for its keyboard,
+// and a phone browser answers by keeping the layout the size it was and
+// sliding the keyboard over the bottom of it. The sheet is anchored to that
+// bottom, so it ends up BEHIND the keyboard, the browser pans the page up to
+// show the box, and what is left on screen is the sheet and nothing else:
+// the star being asked about is gone until the keyboard is.
+//
+// So while the type box has focus on a phone the sheet is lifted to sit on
+// top of the keyboard -- the visual viewport says where that is -- and made
+// snug: the score, the box and its buttons, with the instructions and the
+// mode switch folded away (they were read before the box was tapped). The
+// sky gets everything above it, and the grab bar still drags it either way,
+// with the board re-framing as it goes. When the box loses focus the sheet
+// goes back to exactly the height it had.
+//
+// Some browsers shrink the layout instead (Android with resizes-content).
+// Then the lift comes out as zero and the same code still makes the sheet
+// snug, which is the part that was wrong there too.
+const KB_SKY_MIN = 90;      // the least sky a dragged sheet leaves showing
+function kbView() {
+  const vv = typeof window !== 'undefined' && window.visualViewport;
+  const bottom = CVY + H;   // the canvas is the layout viewport, on a phone
+  if (!vv) return { top: 0, lift: 0, room: H };
+  const top = Math.max(0, vv.offsetTop || 0);
+  const seen = Math.min(bottom, top + (vv.height || H));
+  return { top: Math.round(top), lift: Math.max(0, Math.round(bottom - seen)),
+           room: Math.round(seen - Math.max(top, CVY)) };
+}
+const kbMax = () => Math.max(SHEET_MIN, (KBD ? KBD.room : H) - KB_SKY_MIN);
+function kbSetPx(px) {
+  KBD.px = Math.max(SHEET_MIN, Math.min(kbMax(), Math.round(px)));
+  if (rail && rail.style) rail.style.setProperty('--sheet', KBD.px + 'px');
+}
+// Where the sheet sits and how tall it may be, from the visual viewport as it
+// is now. Called on entry and on every resize/scroll of the visual viewport,
+// which is how the keyboard sliding in and out arrives.
+function kbPlace() {
+  if (!KBD) return;
+  const v = kbView();
+  KBD.top = v.top; KBD.room = v.room;
+  if (rail && rail.style) rail.style.setProperty('--lift', v.lift + 'px');
+  kbSetPx(KBD.px);
+}
+function kbEnter() {
+  if (KBD || !PHONE || !rail || !rail.style) return;
+  KBD = {
+    saved: rail.style.getPropertyValue ? rail.style.getPropertyValue('--sheet') : '',
+    starH: visH(), top: 0, room: H, px: SHEET_MIN, fit: SHEET_MIN,
+  };
+  document.body.classList.add('kb');
+  if ('scrollTop' in rail) rail.scrollTop = 0;
+  // Snug is down to the bottom of the box's buttons, measured with the
+  // instructions already folded away. Not past them: the named-so-far tray
+  // under them is a drag away.
+  const go = qel('review') && qel('review').querySelector
+    ? qel('review').querySelector('.go') : null;
+  const fit = go && go.getBoundingClientRect
+    ? go.getBoundingClientRect().bottom - rail.getBoundingClientRect().top + 14
+    : 0;
+  KBD.fit = KBD.px = fit > SHEET_MIN ? Math.round(fit) : 190;
+  kbPlace();
+  syncSheet(true);
+}
+function kbExit() {
+  if (!KBD) return;
+  const saved = KBD.saved;
+  KBD = null;
+  document.body.classList.remove('kb');
+  if (rail && rail.style) {
+    rail.style.removeProperty('--lift');
+    if (saved) rail.style.setProperty('--sheet', saved);
+    else rail.style.removeProperty('--sheet');
+  }
+  syncSheet(true);
+}
+// Focus moves out and straight back every time a name is right -- the board
+// re-renders and the new box takes the focus -- so leaving is checked a
+// moment later rather than believed at once.
+const isTypeBox = el => !!el && el.id === 'rtype';
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('focusin', e => { if (isTypeBox(e.target)) kbEnter(); });
+  document.addEventListener('focusout', e => {
+    if (!isTypeBox(e.target)) return;
+    setTimeout(() => { if (!isTypeBox(document.activeElement)) kbExit(); }, 120);
+  });
+}
+{
+  const vv = typeof window !== 'undefined' && window.visualViewport;
+  let queued = false;
+  const follow = () => {
+    if (!KBD || queued) return;
+    queued = true;
+    const raf = window.requestAnimationFrame || (f => setTimeout(f, 16));
+    raf(() => {
+      queued = false;
+      if (!KBD) return;
+      // A pan of the DOCUMENT moves the canvas with it; undo that one. A pan
+      // of the visual viewport alone is allowed for, in kbView().
+      if (window.scrollY) try { window.scrollTo(0, 0); } catch (_) { /* fine */ }
+      kbPlace();
+      syncSheet(true);
+    });
+  };
+  if (vv && vv.addEventListener) {
+    vv.addEventListener('resize', follow);
+    vv.addEventListener('scroll', follow);
+  }
+}
+// The bar is a button, and pressing a button takes the focus -- which would
+// put the keyboard away the moment you reach for the bar to make room for
+// the sky. While typing, the press keeps the focus where it is; the drag and
+// the tap both still arrive through the pointer events above.
+const keepFocus = e => { if (KBD && e.cancelable !== false && e.preventDefault) e.preventDefault(); };
+grabEl.addEventListener('mousedown', keepFocus);
+grabEl.addEventListener('touchstart', keepFocus, { passive: false });
 
 // ---- two fingers ---------------------------------------------------------
 // Zoom rides on `wheel`, which a touch screen never fires, so without this
