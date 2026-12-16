@@ -8324,6 +8324,66 @@ const keepFocus = e => { if (KBD && e.cancelable !== false && e.preventDefault) 
 grabEl.addEventListener('mousedown', keepFocus);
 grabEl.addEventListener('touchstart', keepFocus, { passive: false });
 
+// ---- ?kbdebug ------------------------------------------------------------
+// A temporary readout for the keyboard lift, shown only when the URL carries
+// ?kbdebug. Safari on iPhone lifts the sheet right and DuckDuckGo (the same
+// engine inside another app) does not; this puts the numbers kbView() works
+// from on screen in both, so the two can be compared from screenshots. It
+// touches nothing else and can be deleted whole once that is settled.
+if (typeof window !== 'undefined' && window.location
+    && /[?&]kbdebug\b/.test(window.location.search || '')
+    && typeof document !== 'undefined' && document.createElement && document.body) {
+  const box = document.createElement('pre');
+  box.id = 'kbdebug';
+  box.style.cssText = 'position:fixed;top:4px;left:4px;z-index:9999;margin:0;'
+    + 'padding:6px 8px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#9f9;'
+    + 'background:rgba(0,0,0,.78);border:1px solid #3a3;border-radius:6px;'
+    + 'pointer-events:none;white-space:pre;max-width:96vw;';
+  document.body.appendChild(box);
+  const log = [];
+  const note = what => {
+    const t = (performance.now() / 1000).toFixed(2);
+    log.unshift(t + ' ' + what);
+    if (log.length > 6) log.pop();
+    show();
+  };
+  const show = () => {
+    const vv = window.visualViewport;
+    const r = rail && rail.getBoundingClientRect ? rail.getBoundingClientRect() : null;
+    const v = kbView();
+    const ae = document.activeElement;
+    box.textContent = [
+      'ua ' + (navigator.userAgent.match(/(CriOS|FxiOS|DuckDuckGo|Ddg\w*|Version)\/[\d.]+/g) || ['?']).join(' '),
+      'vv  ' + (vv ? 'h ' + Math.round(vv.height) + '  top ' + Math.round(vv.offsetTop)
+                    + '  pageTop ' + Math.round(vv.pageTop) + '  scale ' + vv.scale.toFixed(2)
+                   : 'NONE'),
+      'win innerH ' + window.innerHeight + '  scrollY ' + Math.round(window.scrollY)
+        + '  docH ' + document.documentElement.clientHeight,
+      'cv  H ' + H + '  CVY ' + Math.round(CVY) + '  phone ' + PHONE,
+      'kb  ' + (KBD ? 'ON  px ' + KBD.px + '  fit ' + KBD.fit + '  room ' + KBD.room
+                    + '  top ' + KBD.top : 'off'),
+      'calc lift ' + v.lift + '  room ' + v.room + '  top ' + v.top,
+      'css --lift ' + ((rail && rail.style && rail.style.getPropertyValue('--lift')) || '-'),
+      'rail ' + (r ? 'top ' + Math.round(r.top) + '  bot ' + Math.round(r.bottom)
+                     + '  h ' + Math.round(r.height) : '-'),
+      'sky  TOP ' + SKY_TOP + '  INSET ' + SKY_INSET,
+      'focus ' + (ae ? (ae.id || ae.tagName) : '-'),
+      '--',
+    ].concat(log).join('\n');
+  };
+  const vv = window.visualViewport;
+  if (vv && vv.addEventListener) {
+    vv.addEventListener('resize', () => note('vv resize h=' + Math.round(vv.height)));
+    vv.addEventListener('scroll', () => note('vv scroll top=' + Math.round(vv.offsetTop)));
+  }
+  window.addEventListener('resize', () => note('win resize ' + window.innerHeight));
+  window.addEventListener('scroll', () => note('win scroll ' + Math.round(window.scrollY)));
+  document.addEventListener('focusin', e => note('focusin ' + (e.target.id || e.target.tagName)));
+  document.addEventListener('focusout', e => note('focusout ' + (e.target.id || e.target.tagName)));
+  setInterval(show, 250);
+  show();
+}
+
 // ---- two fingers ---------------------------------------------------------
 // Zoom rides on `wheel`, which a touch screen never fires, so without this
 // the field slider is the only way in or out on a phone. The gesture is the
