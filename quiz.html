@@ -459,104 +459,109 @@
      tap-a-name-then-tap-the-sky, so the tray and the sky have to be on
      screen at the same time, and a menu that covers the thing you are about
      to tap makes that twelve open-and-close cycles. */
-  @media (max-width: 720px) and (orientation: portrait) {
-    /* The canvas keeps the whole screen and the sheet sits over it. dvh, not
-       vh: on iOS `100vh` is the LARGE viewport, so a bottom-anchored sheet
-       measured in vh hangs under the URL bar and takes its own buttons with
-       it. */
-    canvas#sky { width: 100vw; height: 100vh; height: 100dvh; margin-left: 0; }
+  /* The phone layout. It used to be a media query -- at most 720px wide and
+     portrait -- and that is still what decides it, but in the script: see
+     isPhone(). An app browser (DuckDuckGo on iPhone) shrinks the whole page
+     to the strip above the keyboard, which makes a phone "landscape" for as
+     long as you type and flipped the page to the desktop rail. CSS cannot
+     tell that from a turned phone; the script can. :where() keeps every
+     rule exactly as specific as it was inside the media query. */
+  /* The canvas keeps the whole screen and the sheet sits over it. dvh, not
+     vh: on iOS `100vh` is the LARGE viewport, so a bottom-anchored sheet
+     measured in vh hangs under the URL bar and takes its own buttons with
+     it. */
+  :where(body.phone) canvas#sky { width: 100vw; height: 100vh; height: 100dvh; margin-left: 0; }
 
-    #rail {
-      left: 0; right: 0; top: auto; bottom: 0; width: auto;
-      height: var(--sheet, 52dvh);
-      border-right: none; border-top: 1px solid var(--border);
-      border-radius: 16px 16px 0 0;
-      padding: 0 13px calc(14px + env(safe-area-inset-bottom));
-      gap: 11px;
-      box-shadow: 0 -8px 28px rgba(0, 0, 0, .55);
-      transition: height .22s ease;
-      overscroll-behavior: contain;
-    }
-    body.sheet-peek #rail { --sheet: 128px; }
-    body.sheet-full #rail { --sheet: 88dvh; }
-
-    /* The order the rail is written in is a desktop reading order -- title,
-       search, then the question. On a phone the sheet opens from the bottom
-       and the first thing above the fold has to be the thing being answered. */
-    #rail > * { order: 3; }
-    #sheetgrab { order: 0; }
-    #mode      { order: 1; }
-    #quiz, #review { order: 2; }
-    #search    { order: 4; }
-    #ctl       { order: 5; }
-    #brand     { display: none; }
-
-    /* The grab bar. It stays put while the sheet scrolls under it, because
-       the way out of a full sheet must not be something you scroll to find.
-
-       32px of it, not the 20px it was: the dash is 4px and the rest is the
-       part a finger actually lands on, at the top edge of the sheet with the
-       sky right above it -- aim high by a few pixels and the tap went to the
-       canvas, which is a control that does nothing rather than a control that
-       is hard to hit. `touch-action: none` because the bar is DRAGGED: without
-       it the first millimetre scrolls the sheet's own content instead. */
-    #sheetgrab { display: block; position: sticky; top: 0; z-index: 2;
-                 margin: 0 -13px; padding: 15px 0 13px;
-                 background: linear-gradient(var(--panel) 72%, transparent);
-                 border: none; width: calc(100% + 26px); cursor: grab;
-                 touch-action: none; -webkit-user-select: none;
-                 user-select: none; -webkit-tap-highlight-color: transparent; }
-    #sheetgrab:active { cursor: grabbing; }
-    #sheetgrab::before { content: ''; display: block; width: 42px; height: 4px;
-                 margin: 0 auto; border-radius: 3px; background: #4d5662; }
-    #sheetgrab:active::before { background: var(--run); }
-
-    /* While a finger is on the bar the height IS the finger: a .22s ease on
-       top of that is the sheet arriving where the finger was a moment ago. */
-    body.sheet-dragging #rail { transition: none; }
-
-    /* Typing on the star board: the sheet sits on the keyboard instead of
-       behind it, and folds down to the box. --lift and the height are set by
-       kbPlace(); see "the keyboard" in the script. */
-    body.kb #rail { bottom: var(--lift, 0px); padding-bottom: 10px; }
-    body.kb #mode, body.kb #review .ask { display: none; }
-
-    /* A finger is about 44px and does not get bigger when the text does, so
-       these stay in px while the type around them stays in rem. */
-    #quiz .opts button, #review .tray button, #review .go button,
-    #mode button { min-height: 44px; }
-    #quiz .opts button { font-size: .9rem; }
-    #review .tray button { font-size: .86rem; padding: 6px 12px; }
-    #qsetup button, #rsetup button, #rsetup select { min-height: 34px; padding: 4px 11px; }
-    /* under 16px iOS zooms the page in when a select is tapped */
-    #rsetup select { font-size: 16px; }
-
-    /* Hover-only affordances have no touch equivalent. The legend is not one
-       of them -- what it loses on a phone is the hover, not the ramp, and a
-       colour nobody can ask about is decoration. So it stays, spanning the
-       top the sheet never reaches, and a tap does what a hover did: see
-       tapClass(). #railmin and #tip have no touch story and stay gone. */
-    #railmin, #tip { display: none !important; }
-
-    /* Eleven swatches at a fixed 24px plus the label beside them do not fit
-       360px of screen, so the ramp becomes a full-width row that divides the
-       space it has and the label wraps under it instead of running off. */
-    #legend { top: calc(8px + env(safe-area-inset-top)); left: 10px; right: 10px;
-              padding: 8px 9px; }
-    #legend .t { white-space: normal; font-size: .68rem; margin-bottom: 6px; }
-    #legend .ramp { gap: 2px; }
-    #legend .ramp div { width: auto; flex: 1; min-width: 0; font-size: .68rem;
-                        padding: 7px 0; }
-    #legend .ramp div.gap { margin-left: 6px; }
-    /* iOS leaves :hover stuck on the last thing tapped, which would outline a
-       swatch that is not the pinned one. The pin is the only outline here. */
-    #legend .ramp div:hover:not(.pin) { outline-color: transparent; }
-
-    #panel { width: 100vw; max-width: 100vw; }
-    #ctl { padding: 10px 11px; }
-    #ctl label { width: 62px; }
-    #msg .card { padding: 20px 18px; }
+  :where(body.phone) #rail {
+    left: 0; right: 0; top: auto; bottom: 0; width: auto;
+    height: var(--sheet, 52dvh);
+    border-right: none; border-top: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    padding: 0 13px calc(14px + env(safe-area-inset-bottom));
+    gap: 11px;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, .55);
+    transition: height .22s ease;
+    overscroll-behavior: contain;
   }
+  body.sheet-peek:where(.phone) #rail { --sheet: 128px; }
+  body.sheet-full:where(.phone) #rail { --sheet: 88dvh; }
+
+  /* The order the rail is written in is a desktop reading order -- title,
+     search, then the question. On a phone the sheet opens from the bottom
+     and the first thing above the fold has to be the thing being answered. */
+  :where(body.phone) #rail > * { order: 3; }
+  :where(body.phone) #sheetgrab { order: 0; }
+  :where(body.phone) #mode { order: 1; }
+  :where(body.phone) #quiz, :where(body.phone) #review { order: 2; }
+  :where(body.phone) #search { order: 4; }
+  :where(body.phone) #ctl { order: 5; }
+  :where(body.phone) #brand { display: none; }
+
+  /* The grab bar. It stays put while the sheet scrolls under it, because
+     the way out of a full sheet must not be something you scroll to find.
+
+     32px of it, not the 20px it was: the dash is 4px and the rest is the
+     part a finger actually lands on, at the top edge of the sheet with the
+     sky right above it -- aim high by a few pixels and the tap went to the
+     canvas, which is a control that does nothing rather than a control that
+     is hard to hit. `touch-action: none` because the bar is DRAGGED: without
+     it the first millimetre scrolls the sheet's own content instead. */
+  :where(body.phone) #sheetgrab { display: block; position: sticky; top: 0; z-index: 2;
+               margin: 0 -13px; padding: 15px 0 13px;
+               background: linear-gradient(var(--panel) 72%, transparent);
+               border: none; width: calc(100% + 26px); cursor: grab;
+               touch-action: none; -webkit-user-select: none;
+               user-select: none; -webkit-tap-highlight-color: transparent; }
+  :where(body.phone) #sheetgrab:active { cursor: grabbing; }
+  :where(body.phone) #sheetgrab::before { content: ''; display: block; width: 42px; height: 4px;
+               margin: 0 auto; border-radius: 3px; background: #4d5662; }
+  :where(body.phone) #sheetgrab:active::before { background: var(--run); }
+
+  /* While a finger is on the bar the height IS the finger: a .22s ease on
+     top of that is the sheet arriving where the finger was a moment ago. */
+  body.sheet-dragging:where(.phone) #rail { transition: none; }
+
+  /* Typing on the star board: the sheet sits on the keyboard instead of
+     behind it, and folds down to the box. --lift and the height are set by
+     kbPlace(); see "the keyboard" in the script. */
+  body.kb:where(.phone) #rail { bottom: var(--lift, 0px); padding-bottom: 10px; }
+  body.kb:where(.phone) #mode, body.kb:where(.phone) #review .ask { display: none; }
+
+  /* A finger is about 44px and does not get bigger when the text does, so
+     these stay in px while the type around them stays in rem. */
+  :where(body.phone) #quiz .opts button, :where(body.phone) #review .tray button, :where(body.phone) #review .go button,
+  :where(body.phone) #mode button { min-height: 44px; }
+  :where(body.phone) #quiz .opts button { font-size: .9rem; }
+  :where(body.phone) #review .tray button { font-size: .86rem; padding: 6px 12px; }
+  :where(body.phone) #qsetup button, :where(body.phone) #rsetup button, :where(body.phone) #rsetup select { min-height: 34px; padding: 4px 11px; }
+  /* under 16px iOS zooms the page in when a select is tapped */
+  :where(body.phone) #rsetup select { font-size: 16px; }
+
+  /* Hover-only affordances have no touch equivalent. The legend is not one
+     of them -- what it loses on a phone is the hover, not the ramp, and a
+     colour nobody can ask about is decoration. So it stays, spanning the
+     top the sheet never reaches, and a tap does what a hover did: see
+     tapClass(). #railmin and #tip have no touch story and stay gone. */
+  :where(body.phone) #railmin, :where(body.phone) #tip { display: none !important; }
+
+  /* Eleven swatches at a fixed 24px plus the label beside them do not fit
+     360px of screen, so the ramp becomes a full-width row that divides the
+     space it has and the label wraps under it instead of running off. */
+  :where(body.phone) #legend { top: calc(8px + env(safe-area-inset-top)); left: 10px; right: 10px;
+            padding: 8px 9px; }
+  :where(body.phone) #legend .t { white-space: normal; font-size: .68rem; margin-bottom: 6px; }
+  :where(body.phone) #legend .ramp { gap: 2px; }
+  :where(body.phone) #legend .ramp div { width: auto; flex: 1; min-width: 0; font-size: .68rem;
+                      padding: 7px 0; }
+  :where(body.phone) #legend .ramp div.gap { margin-left: 6px; }
+  /* iOS leaves :hover stuck on the last thing tapped, which would outline a
+     swatch that is not the pinned one. The pin is the only outline here. */
+  :where(body.phone) #legend .ramp div:hover:not(.pin) { outline-color: transparent; }
+
+  :where(body.phone) #panel { width: 100vw; max-width: 100vw; }
+  :where(body.phone) #ctl { padding: 10px 11px; }
+  :where(body.phone) #ctl label { width: 62px; }
+  :where(body.phone) #msg .card { padding: 20px 18px; }
 
   /* Landscape on the same handset is the tablet case: ~670-930px of width is
      enough for the column the desktop already has, and it is how somebody
@@ -570,6 +575,8 @@
 </style>
 </head>
 <body>
+<script>/* the phone layout from the first paint; syncSheet() keeps it after */
+if (window.matchMedia && matchMedia('(max-width: 720px) and (orientation: portrait)').matches) document.body.classList.add('phone');</script>
 
 <canvas id="sky"></canvas>
 <button id="railmin" title="Bring the questions back">questions</button>
@@ -8062,10 +8069,26 @@ let snapAt = 1;
 // without a media query is a page the tests cannot reach.
 const mq = q => (typeof window !== 'undefined' && window.matchMedia)
   ? window.matchMedia(q) : { matches: false };
-const isPhone = () => mq('(max-width: 720px) and (orientation: portrait)').matches;
+// A phone is a narrow screen held upright -- and stays one when only its
+// height changes. DuckDuckGo on iPhone (an app around the same engine Safari
+// uses) answers the keyboard by shrinking the whole page to the strip above
+// it, ~390 wide by ~360 tall, which `orientation: portrait` reads as the
+// phone being turned. It is not: turning a phone changes its WIDTH. So a
+// page that was a phone, on a touch screen, at the same width, is still a
+// phone however short it gets. A desktop window has a fine pointer and keeps
+// the plain rule.
+const PHONE_Q = '(max-width: 720px) and (orientation: portrait)';
+let phoneW = 0;              // the width the phone layout was last decided at
+const isPhone = () => {
+  const w = typeof window !== 'undefined' ? window.innerWidth : 0;
+  if (mq(PHONE_Q).matches) { phoneW = w; return true; }
+  return PHONE && w === phoneW && mq('(max-width: 720px)').matches
+      && mq('(pointer: coarse)').matches;
+};
 
 function syncSheet(reframe) {
   const phone = PHONE = isPhone();
+  document.body.classList.toggle('phone', phone);   // the CSS keys on this
   qel('sheetgrab').style.display = phone ? 'block' : 'none';
   for (const c of SNAPS) document.body.classList.remove(c);
   // A dragged height outranks the snaps and is re-clamped instead: the screen
@@ -8229,7 +8252,19 @@ grabEl.addEventListener('keydown', e => {
 const KB_SKY_MIN = 90;      // the least sky a dragged sheet leaves showing
 function kbView() {
   const vv = typeof window !== 'undefined' && window.visualViewport;
-  const bottom = CVY + H;   // the canvas is the layout viewport, on a phone
+  // The bottom of the LAYOUT viewport, which is what the sheet's `bottom`
+  // is measured from. Not the canvas's bottom: the canvas is 100dvh, and an
+  // app browser that shrinks the page for the keyboard leaves the canvas as
+  // tall as it was. The sheet itself says where that bottom is -- its own
+  // bottom edge plus whatever it is lifted by already.
+  let bottom = CVY + H;
+  if (rail && rail.getBoundingClientRect) {
+    const r = rail.getBoundingClientRect();
+    const b = r.bottom !== undefined ? r.bottom : r.top + r.height;
+    const was = rail.style && rail.style.getPropertyValue
+      ? parseFloat(rail.style.getPropertyValue('--lift')) || 0 : 0;
+    if (b > 0) bottom = b + was;
+  }
   if (!vv) return { top: 0, lift: 0, room: H };
   const top = Math.max(0, vv.offsetTop || 0);
   const seen = Math.min(bottom, top + (vv.height || H));
@@ -8323,66 +8358,6 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 const keepFocus = e => { if (KBD && e.cancelable !== false && e.preventDefault) e.preventDefault(); };
 grabEl.addEventListener('mousedown', keepFocus);
 grabEl.addEventListener('touchstart', keepFocus, { passive: false });
-
-// ---- ?kbdebug ------------------------------------------------------------
-// A temporary readout for the keyboard lift, shown only when the URL carries
-// ?kbdebug. Safari on iPhone lifts the sheet right and DuckDuckGo (the same
-// engine inside another app) does not; this puts the numbers kbView() works
-// from on screen in both, so the two can be compared from screenshots. It
-// touches nothing else and can be deleted whole once that is settled.
-if (typeof window !== 'undefined' && window.location
-    && /[?&]kbdebug\b/.test(window.location.search || '')
-    && typeof document !== 'undefined' && document.createElement && document.body) {
-  const box = document.createElement('pre');
-  box.id = 'kbdebug';
-  box.style.cssText = 'position:fixed;top:4px;left:4px;z-index:9999;margin:0;'
-    + 'padding:6px 8px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#9f9;'
-    + 'background:rgba(0,0,0,.78);border:1px solid #3a3;border-radius:6px;'
-    + 'pointer-events:none;white-space:pre;max-width:96vw;';
-  document.body.appendChild(box);
-  const log = [];
-  const note = what => {
-    const t = (performance.now() / 1000).toFixed(2);
-    log.unshift(t + ' ' + what);
-    if (log.length > 6) log.pop();
-    show();
-  };
-  const show = () => {
-    const vv = window.visualViewport;
-    const r = rail && rail.getBoundingClientRect ? rail.getBoundingClientRect() : null;
-    const v = kbView();
-    const ae = document.activeElement;
-    box.textContent = [
-      'ua ' + (navigator.userAgent.match(/(CriOS|FxiOS|DuckDuckGo|Ddg\w*|Version)\/[\d.]+/g) || ['?']).join(' '),
-      'vv  ' + (vv ? 'h ' + Math.round(vv.height) + '  top ' + Math.round(vv.offsetTop)
-                    + '  pageTop ' + Math.round(vv.pageTop) + '  scale ' + vv.scale.toFixed(2)
-                   : 'NONE'),
-      'win innerH ' + window.innerHeight + '  scrollY ' + Math.round(window.scrollY)
-        + '  docH ' + document.documentElement.clientHeight,
-      'cv  H ' + H + '  CVY ' + Math.round(CVY) + '  phone ' + PHONE,
-      'kb  ' + (KBD ? 'ON  px ' + KBD.px + '  fit ' + KBD.fit + '  room ' + KBD.room
-                    + '  top ' + KBD.top : 'off'),
-      'calc lift ' + v.lift + '  room ' + v.room + '  top ' + v.top,
-      'css --lift ' + ((rail && rail.style && rail.style.getPropertyValue('--lift')) || '-'),
-      'rail ' + (r ? 'top ' + Math.round(r.top) + '  bot ' + Math.round(r.bottom)
-                     + '  h ' + Math.round(r.height) : '-'),
-      'sky  TOP ' + SKY_TOP + '  INSET ' + SKY_INSET,
-      'focus ' + (ae ? (ae.id || ae.tagName) : '-'),
-      '--',
-    ].concat(log).join('\n');
-  };
-  const vv = window.visualViewport;
-  if (vv && vv.addEventListener) {
-    vv.addEventListener('resize', () => note('vv resize h=' + Math.round(vv.height)));
-    vv.addEventListener('scroll', () => note('vv scroll top=' + Math.round(vv.offsetTop)));
-  }
-  window.addEventListener('resize', () => note('win resize ' + window.innerHeight));
-  window.addEventListener('scroll', () => note('win scroll ' + Math.round(window.scrollY)));
-  document.addEventListener('focusin', e => note('focusin ' + (e.target.id || e.target.tagName)));
-  document.addEventListener('focusout', e => note('focusout ' + (e.target.id || e.target.tagName)));
-  setInterval(show, 250);
-  show();
-}
 
 // ---- two fingers ---------------------------------------------------------
 // Zoom rides on `wheel`, which a touch screen never fires, so without this

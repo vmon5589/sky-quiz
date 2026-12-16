@@ -3076,6 +3076,16 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
   global.window.matchMedia = q => ({ matches: /max-width:\s*720px/.test(q) });
   const KB = 350;
   global.window.visualViewport = { offsetTop: 0, height: P.H() - KB };
+  // The sheet is fixed to the bottom of the layout viewport, so lifting it
+  // moves its box up by the lift; kbView() reads the layout's bottom off it.
+  let LAYOUT_H = P.H();
+  const railRect = railEl.getBoundingClientRect;
+  railEl.getBoundingClientRect = () => {
+    const lift = parseFloat(railEl.style['--lift']) || 0;
+    const h = parseFloat(railEl.style['--sheet']) || 400;
+    return { left: 0, top: LAYOUT_H - lift - h, width: 380, height: h,
+             bottom: LAYOUT_H - lift };
+  };
   const drag = (from, to) => {
     el._fire('pointerdown', { clientY: from, pointerId: 1 });
     el._fire('pointermove', { clientY: to, pointerId: 1 });
@@ -3117,10 +3127,58 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
      `the box let go and the sheet came back ${railEl.style['--sheet']}, not 420px`);
   ok(P.SKY_TOP === 0 && !railEl.style['--lift'], 'the sky kept the keyboard\'s offsets');
 
+  // DuckDuckGo on iPhone: the app shrinks the whole page to the strip above
+  // the keyboard instead of sliding the keyboard over it. The layout is then
+  // as short as the visible part, the canvas (100dvh) keeps its height, and
+  // the page is ~390 wide by ~360 tall -- "landscape" to a media query.
+  {
+    const W0 = 390, TALL = 727, SHORT = 361;
+    const vw = { w: W0, h: TALL, coarse: true };
+    const was = { iw: global.window.innerWidth, ih: global.window.innerHeight };
+    global.window.matchMedia = q => {
+      if (/pointer:\s*coarse/.test(q)) return { matches: vw.coarse };
+      let m = true;
+      if (/max-width:\s*720px/.test(q)) m = m && vw.w <= 720;
+      if (/orientation:\s*portrait/.test(q)) m = m && vw.h >= vw.w;
+      return { matches: m };
+    };
+    const at = (w, h) => { vw.w = w; vw.h = h; global.window.innerWidth = w;
+                           global.window.innerHeight = h; P.syncSheet(false); };
+    at(W0, TALL);
+    ok(P.PHONE && document.body.classList.contains('phone'), 'an upright phone is not a phone');
+    at(W0, SHORT);
+    ok(P.PHONE && document.body.classList.contains('phone'),
+       'a phone whose page the keyboard squashed to 390x361 flipped to the desktop rail');
+    // and the lift: the sheet is already on the keyboard, because the layout
+    // ends where the keyboard begins
+    LAYOUT_H = SHORT;
+    global.window.visualViewport = { offsetTop: 0, height: SHORT };
+    P.kbEnter();
+    ok(P.KBD && railEl.style['--lift'] === '0px',
+       `squashed page: the sheet was lifted ${railEl.style['--lift']} above a keyboard it already sits on`);
+    ok(P.KBD && P.KBD.room === SHORT,
+       `squashed page: ${P.KBD && P.KBD.room}px of room counted, ${SHORT} are visible`);
+    P.kbExit();
+    LAYOUT_H = P.H();
+    // a real turn changes the width, and is a turn
+    at(844, W0);
+    ok(!P.PHONE && !document.body.classList.contains('phone'), 'a phone turned on its side kept the sheet');
+    at(W0, TALL);
+    ok(P.PHONE, 'turned back upright and not a phone again');
+    // a desktop window made short and narrow has no finger: the plain rule
+    vw.coarse = false;
+    at(W0, SHORT);
+    ok(!P.PHONE, 'a short narrow desktop window kept the phone layout');
+    global.window.innerWidth = was.iw; global.window.innerHeight = was.ih;
+    global.window.matchMedia = q => ({ matches: /max-width:\s*720px/.test(q) });
+    P.syncSheet(false);
+  }
+
   // and none of it off a phone
   P.PHONE = false;
   P.kbEnter();
   ok(!P.KBD, 'the box lifted a sheet on a desktop');
+  railEl.getBoundingClientRect = railRect;
 
   delete global.window.matchMedia;
   delete global.window.visualViewport;
@@ -3830,10 +3888,20 @@ ok(P.QUIZ.best === 25, `best streak kept: ${P.QUIZ.best}`);
   // The harness stubs layout, so none of the above would notice the box being
   // display:none again -- the functions would run perfectly on an element
   // nobody can see. This is the one check that does notice.
-  const q0 = html.indexOf('@media (max-width: 720px) and (orientation: portrait)');
-  ok(q0 > 0, 'the portrait media query is not where this looks for it');
+  // (The phone rules are gated on body.phone now, not on a media query --
+  // see isPhone() -- so the block runs from their header to the next @media.)
+  const q0 = html.indexOf('/* The phone layout.');
+  ok(q0 > 0, 'the phone block is not where this looks for it');
   const block = html.slice(q0, html.indexOf('@media', q0 + 10))
                     .replace(/\/\*[\s\S]*?\*\//g, '');
+  // Every selector in it has to be gated on .phone, or it styles the desktop.
+  const loose = [...block.matchAll(/([^{}]+)\{/g)]
+    .flatMap(m => m[1].split(','))
+    .map(x => x.trim())
+    .filter(x => x && !/^:where\(body\.phone\) /.test(x)
+                   && !/^body(\.[\w-]+)+:where\(\.phone\) /.test(x));
+  ok(loose.length === 0,
+     `phone rules that are not gated on body.phone, so they reach the desktop: ${loose.join(' | ')}`);
   const gone = [...block.matchAll(/([^{}]+)\{[^{}]*display:\s*none\s*!important/g)]
                  .map(m => m[1]).join(' ');
   ok(/#railmin/.test(gone) && /#tip/.test(gone),
